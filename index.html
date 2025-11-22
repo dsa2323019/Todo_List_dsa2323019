@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TODOリスト
+
+</title>
+<style>
+:root{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif}
+body{background:#fff;color:#111;max-width:720px;margin:24px auto;padding:16px}
+h1{font-size:1.4rem;margin:0 0 16px;font-weight:600}
+
+.row{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+input[type=text]{flex:1;padding:10px;border:1px solid #ccc;border-radius:6px;font-size:1rem;min-width:120px;}
+input[type=date],input[type=time]{padding:10px;border:1px solid #ccc;border-radius:6px;font-size:.95rem}
+input[type=checkbox]{width:24px;height:24px;cursor:pointer;vertical-align:middle;}
+button{padding:10px 12px;border-radius:6px;border:1px solid #ccc;background:#f8f8f8;font-size:.95rem;cursor:pointer}
+
+ul{list-style:none;padding:0;margin:16px 0}
+li{display:flex;align-items:center;gap:6px;padding:8px 6px;border-bottom:1px solid #eee;font-size:1rem;flex-wrap:wrap;position:relative;}
+
+.task-content{display:flex;align-items:center;gap:6px;min-width:0;}
+.task-content span.text.done,
+.task-content a.url.done{text-decoration:line-through;color:#999;}
+.task-content span.text,
+.task-content a.url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;}
+.task-content span.repeat{color:#1e8d59;font-size:0.8rem;margin-left:6px;}
+.task-content span.reappear{color:#1e8d59;font-size:0.75rem;margin-left:6px;}
+
+.meta{margin-left:auto;flex-shrink:0;font-size:.85rem;color:#666}
+.del, .menu-btn{background:#fafafa;border:1px solid #ddd;padding:4px 8px;border-radius:6px;font-size:.85rem;cursor:pointer}
+a.url{color:#0077cc;text-decoration:underline}
+
+#filter{display:none;}
+label[for="filter"]{cursor:pointer;user-select:none;padding:2px 6px;border-radius:4px;transition:background .2s,color .2s;color:#333;background:none;}
+#filter:checked + label[for="filter"]{color:#fff;background:#0077cc;}
+
+.menu{position:absolute;top:30px;right:0;background:#fff;border:1px solid #ccc;border-radius:6px;display:none;flex-direction:column;min-width:80px;z-index:100;}
+.menu button{border:none;background:none;text-align:left;padding:4px 8px;width:100%;border-bottom:1px solid #eee;}
+.menu button:last-child{border-bottom:none;}
+.menu button:hover{background:#f0f0f0;}
+
+.repeat-input{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;}
+.repeat-input input{padding:4px;border:1px solid #ccc;border-radius:4px;font-size:.85rem;}
+.repeat-input button{padding:4px 8px;font-size:.85rem;}
+</style>
+</head>
+<body>
+<h1>TODOリスト</h1>
+
+<div class="row">
+  <input id="txt" type="text" placeholder="やることを入力">
+  <input id="txt_url" type="text" placeholder="関連URL（任意）">
+  <input id="dt_date" type="date">
+  <input id="dt_time" type="time">
+  <label><input id="repeat" type="checkbox"> 繰り返し</label>
+  <button id="add">追加</button>
+</div>
+
+<div style="margin-top:10px;display:flex;gap:12px;align-items:center">
+  <input id="filter" type="checkbox">
+  <label class="small" for="filter">未完了のみ表示</label>
+  <button id="clearDone" class="del">完了を全削除</button>
+</div>
+
+<ul id="list"></ul>
+
+<script>
+const $=id=>document.getElementById(id);
+let tasks=JSON.parse(localStorage.getItem('todos')||'[]');
+
+// 自動再表示処理
+function autoReappear(){
+  const now=new Date();
+  tasks.forEach(t=>{
+    if(t.repeat && t.done && t.reappearDate && new Date(t.reappearDate)<=now){
+      t.done=false;
+      t.dt=t.newDeadline;
+      t.reappearDate=null;
+      t.newDeadline=null;
+    }
+  });
+}
+
+function save(){localStorage.setItem('todos',JSON.stringify(tasks));}
+
+function render(){
+  autoReappear();
+  const only=$('filter').checked;
+  const list=$('list'); list.innerHTML='';
+  tasks.sort((a,b)=>a.done-b.done);
+
+  tasks.forEach(t=>{
+    if(only && t.done) return;
+
+    const li=document.createElement('li');
+
+    const cb=document.createElement('input');
+    cb.type='checkbox';
+    cb.checked=t.done;
+
+    cb.addEventListener('change',()=>{
+      if(cb.checked && t.repeat){
+        const repeatDiv=document.createElement('div');
+        repeatDiv.className='repeat-input';
+        repeatDiv.innerHTML=`
+          <label>再表示日: <input type="date" class="reappearDate"> <input type="time" class="reappearTime"></label>
+          <label>新締切: <input type="date" class="newDeadlineDate"> <input type="time" class="newDeadlineTime"></label>
+          <button>設定</button>
+        `;
+        li.appendChild(repeatDiv);
+
+        repeatDiv.querySelector('button').onclick=()=>{
+          const rdate=repeatDiv.querySelector('.reappearDate').value;
+          const rtime=repeatDiv.querySelector('.reappearTime').value;
+          const ndate=repeatDiv.querySelector('.newDeadlineDate').value;
+          const ntime=repeatDiv.querySelector('.newDeadlineTime').value;
+          if(rdate && rtime && ndate && ntime){
+            t.reappearDate=`${rdate}T${rtime}`;
+            t.newDeadline=`${ndate}T${ntime}`;
+            t.done=true;
+            save(); render();
+          } else alert('日付と時間をすべて入力してください');
+        };
+      } else {
+        t.done=cb.checked;
+        save(); render();
+      }
+    });
+
+    const span=document.createElement('span');
+    span.className='task-content';
+
+    const textNode=document.createElement('span');
+    textNode.textContent=t.text;
+    textNode.className='text';
+    if(t.done) textNode.classList.add('done');
+    span.appendChild(textNode);
+
+    if(t.url){
+      const urlNode=document.createElement('a');
+      urlNode.href=t.url;
+      urlNode.target='_blank';
+      urlNode.textContent=t.url;
+      urlNode.className='url';
+      if(t.done) urlNode.classList.add('done');
+      span.appendChild(urlNode);
+    }
+
+    if(t.repeat){
+      const repeatSpan=document.createElement('span');
+      repeatSpan.textContent='繰り返し';
+      repeatSpan.className='repeat';
+      span.appendChild(repeatSpan);
+
+      if(t.done && t.reappearDate && t.newDeadline){
+        const info=document.createElement('span');
+        info.className='reappear';
+        info.textContent=`再表示: ${t.reappearDate.replace('T',' ')} 締切: ${t.newDeadline.replace('T',' ')}`;
+        span.appendChild(info);
+      }
+    }
+
+    const meta=document.createElement('div');
+    meta.className='meta';
+    if(t.dt){
+      const d=new Date(t.dt);
+      const mm=(d.getMonth()+1).toString().padStart(2,'0');
+      const dd=d.getDate().toString().padStart(2,'0');
+      const hh=d.getHours().toString().padStart(2,'0');
+      const min=d.getMinutes().toString().padStart(2,'0');
+      meta.textContent=`${d.getFullYear()}-${mm}-${dd} ${hh}:${min}`;
+    }
+
+    const menuBtn=document.createElement('button');
+    menuBtn.textContent='…';
+    menuBtn.className='menu-btn';
+
+    const menu=document.createElement('div');
+    menu.className='menu';
+    const editBtn=document.createElement('button');
+    editBtn.textContent='編集';
+    editBtn.addEventListener('click',()=>{
+      $('txt').value=t.text;
+      $('txt_url').value=t.url;
+      $('dt_date').value=t.dt?t.dt.split('T')[0]:'';
+      $('dt_time').value=t.dt?t.dt.split('T')[1]:'';
+      $('repeat').checked=t.repeat;
+      tasks=tasks.filter(x=>x.id!==t.id);
+      save(); render();
+      menu.style.display='none';
+    });
+    const delBtn=document.createElement('button');
+    delBtn.textContent='削除';
+    delBtn.addEventListener('click',()=>{
+      tasks=tasks.filter(x=>x.id!==t.id);
+      save(); render();
+      menu.style.display='none';
+    });
+    menu.appendChild(editBtn);
+    menu.appendChild(delBtn);
+
+    menuBtn.addEventListener('click',(e)=>{
+      e.stopPropagation();
+      document.querySelectorAll('.menu').forEach(m=>{if(m!==menu)m.style.display='none';});
+      menu.style.display=(menu.style.display==='flex')?'none':'flex';
+    });
+    document.addEventListener('click',()=>{menu.style.display='none';});
+
+    li.appendChild(cb);
+    li.appendChild(span);
+    li.appendChild(meta);
+    li.appendChild(menuBtn);
+    li.appendChild(menu);
+
+    list.appendChild(li);
+  });
+}
+
+function add(text,date,time,url,repeat){
+  if(!text){alert('やることを入力してください');return;}
+  const dt=(date&&time)?`${date}T${time}`:null;
+  tasks.push({id:Date.now()+Math.random(),text,dt,url:url||'',done:false,repeat:repeat,reappearDate:null,newDeadline:null});
+  save(); render();
+}
+
+$('add').onclick=()=>{
+  add($('txt').value.trim(),$('dt_date').value,$('dt_time').value,$('txt_url').value.trim(),$('repeat').checked);
+  $('txt').value='';$('txt_url').value='';$('dt_date').value='';$('dt_time').value='';$('repeat').checked=false;
+};
+
+$('filter').onchange=render;
+$('clearDone').onclick=()=>{
+  if(!confirm('完了済みを全て削除しますか？')) return;
+  tasks=tasks.filter(t=>!t.done);
+  save(); render();
+};
+
+render();
+</script>
+</body>
+</html>
